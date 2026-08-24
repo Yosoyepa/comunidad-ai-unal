@@ -2,6 +2,7 @@ import { Client, GatewayIntentBits } from 'discord.js';
 import * as dotenv from 'dotenv';
 import { Logger } from './utils/logger';
 import { RolePanelService } from './services/rolePanelService';
+import { ShowcaseService } from './services/showcaseService';
 
 dotenv.config();
 
@@ -24,6 +25,7 @@ async function main() {
       if (guild) {
         await RolePanelService.postInteractiveRolePanels(guild, true);
         Logger.success('Paneles de bienvenida y roles actualizados con soporte multi-selección.');
+        await ShowcaseService.postVitrinaPanel(guild);
       }
     } catch (err) {
       Logger.error('Error actualizando paneles:', err);
