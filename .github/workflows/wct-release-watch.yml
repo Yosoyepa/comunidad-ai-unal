@@ -1,0 +1,33 @@
+name: WCT Release Watch
+
+on:
+  schedule:
+    # Cada 6 horas: anuncia (sin duplicar) cada nueva release de WCT
+    - cron: '0 */6 * * *'
+  workflow_dispatch: # Ejecución manual desde la pestaña Actions
+
+permissions:
+  contents: read
+
+jobs:
+  watch-wct-releases:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Instalar Dependencias
+        run: npm ci
+
+      - name: Vigilar releases de WCT y anunciar en Discord
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_GUILD_ID: ${{ secrets.DISCORD_GUILD_ID }}
+          GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run watch:wct
