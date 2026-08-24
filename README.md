@@ -20,9 +20,11 @@ comunidad-ai-unal/
 │   ├── commands/
 │   │   └── slashCommands.ts          # Comandos Slash (/preguntar-ia, /resumir-paper, /hermes, etc.)
 │   ├── config/
-│   │   └── serverStructure.ts        # Definición de roles, categorías, canales, permisos y AutoMod
+│   │   ├── serverStructure.ts        # Definición de roles, categorías, canales, permisos y AutoMod
+│   │   └── projectCategories.ts      # Categorías de la Vitrina y su enrutamiento a canales
 │   ├── cron/
-│   │   └── arxivFeed.ts              # Scraper y difusor de papers de arXiv (Forum y Text)
+│   │   ├── arxivFeed.ts              # Scraper y difusor de papers de arXiv (Forum y Text)
+│   │   └── communityReleases.ts      # Vigila releases de los proyectos de la Vitrina (data/projects.json)
 │   ├── handlers/
 │   │   ├── interactionHandler.ts     # Manejador interactivo de botones y menús multi-rol
 │   │   └── ticketHandler.ts          # Sistema de tickets de soporte privados
@@ -33,6 +35,7 @@ comunidad-ai-unal/
 │   │   ├── channelService.ts         # Aprovisionamiento jerárquico de canales
 │   │   ├── autoModService.ts         # Reglas de filtrado de API keys y Anti-Spam
 │   │   ├── rolePanelService.ts       # Despliegue de paneles interactivos de bienvenida
+│   │   ├── showcaseService.ts        # Panel permanente de la Vitrina de Proyectos
 │   │   └── welcomeService.ts         # Publicación de guías y normativas
 │   ├── utils/
 │   │   └── logger.ts                 # Logger con códigos ANSI
@@ -56,9 +59,29 @@ comunidad-ai-unal/
 | `npm run start:dev` | Inicia el bot en modo desarrollo con `ts-node`. |
 | `npm run build` | Compila el código TypeScript a JavaScript en `./dist`. |
 | `npm run feed:arxiv` | Consulta la API de arXiv y publica 3 papers recientes de IA en `#📚┃papers-y-investigacion`. |
-| `npm run refresh:panels` | Limpia y republica los paneles interactivos de auto-asignación de roles en `#👋┃bienvenida-y-roles`. |
+| `npm run watch:releases` | Vigila las releases de los proyectos de la Vitrina (`data/projects.json`) y anuncia las nuevas en el canal de cada categoría. |
+| `npm run refresh:panels` | Limpia y republica los paneles interactivos de auto-asignación de roles en `#👋┃bienvenida-y-roles` y actualiza el panel de la Vitrina en `#💡┃showcase-proyectos`. |
 | `npm run provision` | Ejecuta el aprovisionamiento completo (Roles, Canales, AutoMod y Paneles). |
 | `npm run test:connection` | Verifica la autenticación del bot, pertenencia al servidor y permisos de Administrador. |
+
+---
+
+## 🏗️ Vitrina de Proyectos de la Comunidad
+
+La vitrina deja que los miembros postulen sus proyectos open-source para que el bot
+los anuncie y difunda sus releases en el canal de su categoría.
+
+**Flujo de aprobación (merge = aprobación, cero tokens extra):**
+
+1. El miembro llena el Issue Form [`postular-proyecto.yml`](.github/ISSUE_TEMPLATE/postular-proyecto.yml)
+   (botón "🏗️ Postular mi proyecto" en el panel de `#💡┃showcase-proyectos`).
+2. El equipo de moderación revisa la postulación (repo público, ≥1 release, un proyecto por miembro).
+3. Al aprobar, un PR agrega la entrada a `data/projects.json`. El merge ES la aprobación.
+4. Cada 6 horas, el workflow **Vitrina — Release Watch** anuncia las releases nuevas
+   en el canal de la categoría (`src/config/projectCategories.ts` define el enrutamiento).
+   Los proyectos con `channelFragment` explícito (como WCT) van a su canal designado.
+5. Para retirar un proyecto: etiqueta `retirado` en el issue → se marca en el registro
+   y el watcher deja de anunciarlo sin borrar su historial.
 
 ---
 

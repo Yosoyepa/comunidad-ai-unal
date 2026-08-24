@@ -1,0 +1,92 @@
+name: 🏗️ Postular proyecto a la Vitrina
+description: Postula tu proyecto open-source para la vitrina de la comunidad y que el bot anuncie tus releases en el canal de tu categoría.
+title: '[Postulación] '
+labels: [postulacion]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 🏗️ Vitrina de Proyectos de la Comunidad
+
+        Los proyectos aprobados se muestran en el panel de **#💡・showcase-proyectos**
+        y el bot anuncia automáticamente cada nueva **release** en el canal de su categoría.
+
+        **Flujo**: llenas este formulario → el equipo de moderación revisa → si se aprueba,
+        un PR agrega tu proyecto a `data/projects.json` → merge = aprobado.
+
+  - type: input
+    id: nombre
+    attributes:
+      label: Nombre del proyecto
+      description: El nombre público con el que quieres que se anuncie.
+      placeholder: ej. Write, Check, Trust
+    validations:
+      required: true
+
+  - type: input
+    id: repo
+    attributes:
+      label: Repositorio de GitHub (público)
+      description: Debe ser público y tener al menos una release publicada.
+      placeholder: https://github.com/usuario/proyecto
+    validations:
+      required: true
+
+  - type: dropdown
+    id: categoria
+    attributes:
+      label: Categoría
+      description: Determina en qué canal se anuncian tus releases.
+      options:
+        - '🤖 LLMs y Agentes (frameworks, orquestación, tool-calling)'
+        - '👁️ Visión y Multimodal (visión, imagen/video, audio)'
+        - '⚡ RAG y Vector DBs (RAG, embeddings, búsqueda semántica)'
+        - '🛠️ Fine-tuning y Evals (fine-tuning, benchmarks, evaluación)'
+        - '📚 Papers e Investigación (implementaciones, datasets)'
+        - '💡 Herramientas de Desarrollo (CLIs, librerías, devtools)'
+        - '🧪 Prompts y Experimentos (colecciones de prompts, demos)'
+    validations:
+      required: true
+
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: ¿Qué hace tu proyecto y por qué le sirve a la comunidad?
+      description: 2-4 líneas. Esto aparece tal cual en el panel y en los anuncios de release.
+      placeholder: Qué problema resuelve, en qué se diferencia, cómo empezar a usarlo.
+    validations:
+      required: true
+
+  - type: input
+    id: discord-handle
+    attributes:
+      label: Tu usuario de Discord
+      description: Para acreditar al autor en los anuncios.
+      placeholder: ej. yosoyepa
+    validations:
+      required: true
+
+  - type: dropdown
+    id: estado
+    attributes:
+      label: Estado del proyecto
+      options:
+        - 'Alpha'
+        - 'Beta'
+        - 'Producción'
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: reglas
+    attributes:
+      label: Reglas de la vitrina
+      options:
+        - label: El repo es público y tiene al menos una release publicada.
+          required: true
+        - label: Soy owner o maintainer del proyecto (o cuento con su autorización explícita).
+          required: true
+        - label: No tengo otro proyecto activo en la vitrina (uno por miembro).
+          required: true
+        - label: Entiendo que las releases nuevas se anunciarán automáticamente en el canal de la categoría, y que puedo retirar mi proyecto pidiendo la etiqueta `retirado`.
+          required: true

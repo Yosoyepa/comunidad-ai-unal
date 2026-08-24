@@ -1,0 +1,16 @@
+{
+  "projects": [
+    {
+      "id": "wct",
+      "name": "Write, Check, Trust",
+      "repo": "Yosoyepa/write-check-trust",
+      "category": "herramientas",
+      "channelFragment": "anuncios",
+      "description": "Harness open-source (MIT) que convierte un repo Python en una fortaleza de verificación para código generado por agentes IA: 34+ gates ejecutables, hooks fail-closed y lock de integridad con aprobación humana.",
+      "featured": true,
+      "owner": "Yosoyepa",
+      "addedAt": "2026-08-21",
+      "approvedIn": "proyecto del fundador"
+    }
+  ]
+}
