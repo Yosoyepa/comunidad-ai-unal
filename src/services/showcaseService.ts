@@ -1,6 +1,7 @@
 import {
   Guild,
   TextChannel,
+  ForumChannel,
   EmbedBuilder,
   ChannelType,
   ActionRowBuilder,
@@ -12,16 +13,19 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Logger } from '../utils/logger';
 import { PROJECT_CATEGORIES, CategoryKey } from '../config/projectCategories';
+import { findForumThreadByName } from '../utils/channelPoster';
 
 /**
- * Servicio de la Vitrina de Proyectos: panel permanente en #showcase-proyectos
- * que explica cómo postular y enlaza al Issue Form.
+ * Servicio de la Vitrina de Proyectos: panel permanente que explica cómo
+ * postular proyectos y enlaza al Issue Form.
  *
- * El panel usa un marcador interno (VITRINA-PANEL-1): si ya existe, se EDITA;
- * nunca se borran mensajes de terceros del canal.
+ * En canales de texto el panel es un mensaje con marcador (VITRINA-PANEL-1):
+ * si ya existe, se EDITA. En foros (#showcase-proyectos) es un thread pineado
+ * cuyo mensaje inicial se edita. Nunca se borran mensajes de terceros.
  */
 export class ShowcaseService {
   private static readonly MARKER = 'VITRINA-PANEL-1';
+  private static readonly THREAD_NAME = '🏗️ Vitrina de Proyectos — Cómo postular';
   private static readonly ISSUE_FORM_URL =
     'https://github.com/Yosoyepa/comunidad-ai-unal/issues/new?template=postular-proyecto.yml';
   private static readonly CHANNEL_FRAGMENT = 'showcase-proyectos';
@@ -36,23 +40,35 @@ export class ShowcaseService {
    */
   public static async postVitrinaPanel(guild: Guild): Promise<void> {
     const channels = await guild.channels.fetch();
-    const channel = channels.find(
+    const found = channels.find(
       (c) => c && c.name.includes(ShowcaseService.CHANNEL_FRAGMENT)
     );
-    if (
-      !channel ||
-      (channel.type !== ChannelType.GuildText &&
-        channel.type !== ChannelType.GuildAnnouncement)
-    ) {
+    if (!found) {
       Logger.warn(`No se encontró el canal #${ShowcaseService.CHANNEL_FRAGMENT} para el panel de la vitrina.`);
       return;
     }
-    const target = channel as TextChannel;
 
+    const embed = ShowcaseService.buildPanelEmbed();
+
+    if (found.type === ChannelType.GuildForum) {
+      await ShowcaseService.upsertForumPanel(found as ForumChannel, embed);
+      return;
+    }
+    if (
+      found.type === ChannelType.GuildText ||
+      found.type === ChannelType.GuildAnnouncement
+    ) {
+      await ShowcaseService.upsertTextPanel(found as TextChannel, embed);
+      return;
+    }
+    Logger.warn(`#${ShowcaseService.CHANNEL_FRAGMENT} no es un canal de texto ni foro (tipo ${found.type}).`);
+  }
+
+  private static buildPanelEmbed(): EmbedBuilder {
     const registry = ShowcaseService.loadRegistry();
     const activos = registry.projects.filter((p) => !p.retirado);
 
-    const embed = new EmbedBuilder()
+    return new EmbedBuilder()
       .setColor(0xf59e0b)
       .setTitle('🏗️ Vitrina de Proyectos de la Comunidad')
       .setDescription(
@@ -93,28 +109,73 @@ export class ShowcaseService {
       )
       .setFooter({ text: `${ShowcaseService.MARKER} · Vitrina de Proyectos · Comunidad AI` })
       .setTimestamp(new Date());
+  }
 
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+  private static buildPostularRow(): ActionRowBuilder<ButtonBuilder> {
+    return new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setLabel('🏗️ Postular mi proyecto')
         .setStyle(ButtonStyle.Link)
         .setURL(ShowcaseService.ISSUE_FORM_URL)
     );
-
-    const existing = await ShowcaseService.findPanelMessage(target);
-    if (existing) {
-      await existing.edit({ embeds: [embed], components: [row] });
-      Logger.success('Panel de la vitrina actualizado en #showcase-proyectos (editado, sin duplicados).');
-      return;
-    }
-
-    await target.send({ embeds: [embed], components: [row] });
-    Logger.success('Panel de la vitrina publicado en #showcase-proyectos.');
   }
 
   /**
-   * Busca el mensaje del panel por su marcador (en el footer del embed o el contenido).
+   * Foro: el panel es un thread pineado; se des-archiva, edita y re-pinea.
    */
+  private static async upsertForumPanel(
+    channel: ForumChannel,
+    embed: EmbedBuilder
+  ): Promise<void> {
+    const existing = await findForumThreadByName(channel, 'Vitrina de Proyectos');
+    if (existing) {
+      if (existing.archived) {
+        await existing.setArchived(false);
+      }
+      const starter = await existing.fetchStarterMessage();
+      if (starter) {
+        await starter.edit({ embeds: [embed], components: [ShowcaseService.buildPostularRow()] });
+        await existing.pin();
+        Logger.success('Panel de la vitrina actualizado en el foro (thread editado y pineado).');
+        return;
+      }
+    }
+
+    const thread = await channel.threads.create({
+      name: ShowcaseService.THREAD_NAME,
+      message: {
+        embeds: [embed],
+        components: [ShowcaseService.buildPostularRow()]
+      },
+      autoArchiveDuration: 10080
+    });
+    await thread.pin();
+    Logger.success(`Panel de la vitrina publicado como thread pineado en #${channel.name}.`);
+  }
+
+  /**
+   * Canal de texto: mensaje con marcador; se edita si existe.
+   */
+  private static async upsertTextPanel(
+    channel: TextChannel,
+    embed: EmbedBuilder
+  ): Promise<void> {
+    const existing = await ShowcaseService.findPanelMessage(channel);
+    if (existing) {
+      await existing.edit({
+        embeds: [embed],
+        components: [ShowcaseService.buildPostularRow()]
+      });
+      Logger.success('Panel de la vitrina actualizado (editado, sin duplicados).');
+      return;
+    }
+    await channel.send({
+      embeds: [embed],
+      components: [ShowcaseService.buildPostularRow()]
+    });
+    Logger.success('Panel de la vitrina publicado.');
+  }
+
   private static async findPanelMessage(channel: TextChannel): Promise<Message | null> {
     const recent = await channel.messages.fetch({ limit: 50 });
     const found = recent.find(
@@ -126,5 +187,14 @@ export class ShowcaseService {
           ))
     );
     return found || null;
+  }
+
+  /** Tipos de canal donde la vitrina puede publicar. */
+  public static isPostableChannel(type: ChannelType): boolean {
+    return (
+      type === ChannelType.GuildText ||
+      type === ChannelType.GuildAnnouncement ||
+      type === ChannelType.GuildForum
+    );
   }
 }

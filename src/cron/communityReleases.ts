@@ -2,6 +2,7 @@ import {
   Client,
   GatewayIntentBits,
   TextChannel,
+  ForumChannel,
   EmbedBuilder,
   ChannelType,
   Events,
@@ -12,6 +13,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Logger } from '../utils/logger';
 import { PROJECT_CATEGORIES, CategoryKey } from '../config/projectCategories';
+import { postToChannel, findForumThreadByName } from '../utils/channelPoster';
+import { ShowcaseService } from '../services/showcaseService';
 
 dotenv.config();
 
@@ -97,14 +100,20 @@ export class CommunityReleasesService {
   }
 
   /**
-   * Deduplicación sin estado: si el canal ya menciona la URL de la release,
-   * no se vuelve a anunciar.
+   * Deduplicación sin estado. En canales de texto: si el canal ya menciona la
+   * URL de la release, no se vuelve a anunciar. En foros: si ya existe un
+   * thread cuyo nombre contiene "<proyecto> <tag>".
    */
   private static async alreadyAnnounced(
-    channel: TextChannel,
-    releaseUrl: string
+    channel: TextChannel | ForumChannel,
+    releaseUrl: string,
+    threadKey: string
   ): Promise<boolean> {
-    const recent = await channel.messages.fetch({ limit: 50 });
+    if (channel.type === ChannelType.GuildForum) {
+      const thread = await findForumThreadByName(channel as ForumChannel, threadKey);
+      return thread !== null;
+    }
+    const recent = await (channel as TextChannel).messages.fetch({ limit: 50 });
     return recent.some(
       (message) =>
         message.content.includes(releaseUrl) ||
@@ -115,18 +124,15 @@ export class CommunityReleasesService {
     );
   }
 
-  private static resolveChannel(guild: Guild, fragment: string): TextChannel | null {
-    const found = guild.channels.cache.find(
-      (c) => c && c.name.includes(fragment)
-    );
-    if (
-      !found ||
-      (found.type !== ChannelType.GuildText &&
-        found.type !== ChannelType.GuildAnnouncement)
-    ) {
+  private static resolveChannel(
+    guild: Guild,
+    fragment: string
+  ): TextChannel | ForumChannel | null {
+    const found = guild.channels.cache.find((c) => c && c.name.includes(fragment));
+    if (!found || !ShowcaseService.isPostableChannel(found.type)) {
       return null;
     }
-    return found as TextChannel;
+    return found as TextChannel | ForumChannel;
   }
 
   /**
@@ -142,6 +148,9 @@ export class CommunityReleasesService {
 
     const projects = CommunityReleasesService.loadProjects();
     Logger.info(`Vigilando releases de ${projects.length} proyecto(s) de la vitrina...`);
+
+    // El panel se refresca en cada corrida: el thread pineado nunca caduca.
+    await ShowcaseService.postVitrinaPanel(guild);
 
     let announced = 0;
     for (const project of projects) {
@@ -163,7 +172,13 @@ export class CommunityReleasesService {
           continue;
         }
 
-        if (await CommunityReleasesService.alreadyAnnounced(channel, release.url)) {
+        if (
+          await CommunityReleasesService.alreadyAnnounced(
+            channel,
+            release.url,
+            `${project.name} ${release.tag}`
+          )
+        ) {
           Logger.info(`[${project.id}] ${release.tag} ya fue anunciada. Sin duplicados.`);
           continue;
         }
@@ -194,7 +209,10 @@ export class CommunityReleasesService {
           })
           .setTimestamp(new Date());
 
-        await channel.send({ embeds: [embed] });
+        await postToChannel(channel, {
+          threadName: `📦 ${project.name} ${release.tag} — ${release.name}`,
+          embeds: [embed]
+        });
         announced += 1;
         Logger.success(`[${project.id}] ${release.tag} anunciada en #${fragment}.`);
       } catch (err) {
