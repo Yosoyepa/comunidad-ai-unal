@@ -197,4 +197,92 @@ export class ShowcaseService {
       type === ChannelType.GuildForum
     );
   }
+
+  /**
+   * Publica el anuncio oficial de lanzamiento de la Vitrina de Proyectos en #anuncios.
+   */
+  public static async postShowcaseAnnouncement(guild: Guild, force = false): Promise<boolean> {
+    const channels = await guild.channels.fetch();
+    const anunciosChannel = channels.find(
+      (c) => c && (c.type === ChannelType.GuildAnnouncement || c.type === ChannelType.GuildText) && c.name.includes('anuncios')
+    ) as TextChannel | undefined;
+
+    if (!anunciosChannel) {
+      Logger.warn('No se encontró el canal de anuncios para publicar el comunicado de la vitrina.');
+      return false;
+    }
+
+    const ANNOUNCEMENT_MARKER = 'VITRINA-ANUNCIO-OFICIAL-V1';
+
+    // Comprobar si ya fue anunciado para evitar duplicados
+    if (!force) {
+      const recent = await anunciosChannel.messages.fetch({ limit: 30 });
+      const alreadyPosted = recent.some(
+        (m) =>
+          m.author.bot &&
+          (m.content.includes(ANNOUNCEMENT_MARKER) ||
+            m.embeds.some((e) => (e.footer?.text || '').includes(ANNOUNCEMENT_MARKER)))
+      );
+      if (alreadyPosted) {
+        Logger.info('El anuncio de la vitrina de proyectos ya fue publicado en #anuncios. Omitiendo duplicado.');
+        return false;
+      }
+    }
+
+    const embed = new EmbedBuilder()
+      .setColor(0x00A859) // Verde UNAL
+      .setTitle('🚀 ¡Lanzamiento Oficial: Vitrina de Proyectos de la Comunidad AI! 🏗️')
+      .setDescription(
+        [
+          '¿Estás construyendo una **herramienta**, un **agente de IA**, una **librería**, un **pipeline RAG** o una **aplicación innovadora**? ¡Queremos que toda la comunidad conozca y pruebe tu trabajo!',
+          '',
+          'Hemos inaugurado la **Vitrina de Proyectos de la Comunidad**, un sistema automatizado para darle difusión continua a los desarrollos creados por miembros de nuestra academia y ecosistema.',
+          '',
+          '### ⚡ ¿Cómo funciona?',
+          '1️⃣ **Postula tu repositorio:** Haz clic en el botón de abajo y completa el formulario estructurado en GitHub.',
+          '2️⃣ **Revisión del Equipo:** Moderación revisa y aprueba tu proyecto mediante Pull Request.',
+          '3️⃣ **Difusión Automática de Releases:** Cada vez que publiques una **nueva release** en GitHub, nuestro bot anunciará automáticamente tu actualización con sus notas de versión en el canal temático de su categoría.',
+          '',
+          '### 🗂️ Categorías y Canales Mapeados:',
+          '• 🛠️ **Herramientas & Frameworks** → `#🛠️・fine-tuning-y-evals`',
+          '• 🤖 **Agentes & LLMs** → `#🤖・llms-y-agentes`',
+          '• ⚡ **RAG & Bases Vectoriales** → `#⚡・rag-y-vector-dbs`',
+          '• 👁️ **Visión por Computadora & Multimodal** → `#👁️・vision-y-multimodal`',
+          '• 🔬 **Investigación & Papers** → `#📚・papers-y-investigacion`',
+          '• 💡 **Demos & Aplicaciones** → `#💡・showcase-proyectos`',
+          '• 📦 **Datasets & Modelos** → `#🔗・recursos-ai`'
+        ].join('\n')
+      )
+      .addFields({
+        name: '📋 Requisitos Mínimos',
+        value: [
+          '• Repositorio **público** en GitHub con al menos **1 release** publicada.',
+          '• Ser autor o mantenedor principal del proyecto.',
+          '• Un proyecto activo por miembro de la comunidad.'
+        ].join('\n'),
+        inline: false
+      })
+      .setFooter({ text: `${ANNOUNCEMENT_MARKER} · Vitrina de Proyectos · Comunidad AI UNAL` })
+      .setTimestamp(new Date());
+
+    const showcaseChannel = channels.find(
+      (c) => c && c.name.includes(ShowcaseService.CHANNEL_FRAGMENT)
+    );
+
+    const actionRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setLabel('🏗️ Postular mi proyecto (GitHub)')
+        .setStyle(ButtonStyle.Link)
+        .setURL(ShowcaseService.ISSUE_FORM_URL)
+    );
+
+    await anunciosChannel.send({
+      content: '@everyone ¡Conoce la nueva **Vitrina de Proyectos** y dale visibilidad a tus creaciones de IA! 🚀',
+      embeds: [embed],
+      components: [actionRow]
+    });
+
+    Logger.success(`Anuncio oficial de la vitrina publicado con éxito en #${anunciosChannel.name}.`);
+    return true;
+  }
 }

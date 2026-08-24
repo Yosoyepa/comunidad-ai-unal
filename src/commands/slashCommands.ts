@@ -5,6 +5,8 @@ import {
   ChatInputCommandInteraction, 
   EmbedBuilder,
   TextChannel,
+  NewsChannel,
+  ChannelType,
   PermissionFlagsBits,
   ActionRowBuilder,
   ButtonBuilder,
@@ -18,6 +20,7 @@ import { TicketHandler } from '../handlers/ticketHandler';
 import { TriviaService } from '../services/triviaService';
 import { ProjectGenService } from '../services/projectGenService';
 import { DuelService } from '../services/duelService';
+import { AnnouncementService } from '../services/announcementService';
 
 export const COMMANDS_DATA = [
   // 1. Preguntar a la IA
@@ -120,7 +123,92 @@ export const COMMANDS_DATA = [
   new SlashCommandBuilder()
     .setName('ticket-panel')
     .setDescription('[Admin] Despliega el panel de solicitud de tickets en el canal actual')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+
+  // 11. Anunciar Comunicado Oficial (Staff)
+  new SlashCommandBuilder()
+    .setName('anunciar')
+    .setDescription('[Staff] Publica o programa un comunicado oficial con formato visual y botones')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
+    .addChannelOption((opt) =>
+      opt.setName('canal')
+        .setDescription('Canal donde se publicará el comunicado')
+        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+        .setRequired(true)
+    )
+    .addStringOption((opt) =>
+      opt.setName('titulo')
+        .setDescription('Título principal del comunicado')
+        .setRequired(true)
+    )
+    .addStringOption((opt) =>
+      opt.setName('mensaje')
+        .setDescription('Contenido del mensaje en Markdown (soporta \\n para saltos de línea)')
+        .setRequired(true)
+    )
+    .addStringOption((opt) =>
+      opt.setName('mencion')
+        .setDescription('Notificación / mención del anuncio')
+        .setRequired(false)
+        .addChoices(
+          { name: '📢 @everyone (Mención general)', value: '@everyone' },
+          { name: '🔔 @here (Solo conectados)', value: '@here' },
+          { name: '🔕 Ninguna mención', value: 'ninguna' }
+        )
+    )
+    .addStringOption((opt) =>
+      opt.setName('color')
+        .setDescription('Color visual del embed')
+        .setRequired(false)
+        .addChoices(
+          { name: '🟢 Verde UNAL (Oficial)', value: 'verde' },
+          { name: '🟡 Dorado / Oro (Prestigio / Eventos)', value: 'dorado' },
+          { name: '🔵 Azul IA (Técnico / Actualizaciones)', value: 'azul' },
+          { name: '🟣 Púrpura (Tecnológico / Proyectos)', value: 'purpura' },
+          { name: '🔴 Rojo Alerta (Importante / Urgente)', value: 'rojo' }
+        )
+    )
+    .addStringOption((opt) =>
+      opt.setName('boton_texto')
+        .setDescription('Texto de botón interactivo de enlace (opcional)')
+        .setRequired(false)
+    )
+    .addStringOption((opt) =>
+      opt.setName('boton_url')
+        .setDescription('URL a la que dirigirá el botón (debe empezar con https://)')
+        .setRequired(false)
+    )
+    .addStringOption((opt) =>
+      opt.setName('imagen_url')
+        .setDescription('URL de una imagen o banner para el comunicado')
+        .setRequired(false)
+    )
+    .addIntegerOption((opt) =>
+      opt.setName('programar_minutos')
+        .setDescription('Minutos para diferir el envío del anuncio (opcional, ej. 10, 60, 1440)')
+        .setRequired(false)
+        .setMinValue(1)
+        .setMaxValue(43200)
+    ),
+
+  // 12. Gestión de Anuncios Programados (Staff)
+  new SlashCommandBuilder()
+    .setName('anuncios-programados')
+    .setDescription('[Staff] Consulta o cancela anuncios en cola para publicarse')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
+    .addSubcommand((sub) =>
+      sub.setName('listar')
+        .setDescription('Lista todos los comunicados programados pendientes')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('cancelar')
+        .setDescription('Cancela un comunicado programado')
+        .addStringOption((opt) =>
+          opt.setName('id')
+            .setDescription('ID del comunicado programado (ej. anc_...)')
+            .setRequired(true)
+        )
+    )
 ];
 
 export class SlashCommandHandler {
@@ -459,6 +547,126 @@ export class SlashCommandHandler {
           await interaction.reply({ content: '✅ Panel de tickets publicado.', ephemeral: true });
         }
         return;
+      }
+
+      // -----------------------------------------------------------
+      // COMANDO: /anunciar (Staff)
+      // -----------------------------------------------------------
+      if (commandName === 'anunciar') {
+        const targetChannel = interaction.options.getChannel('canal', true) as TextChannel | NewsChannel;
+        const title = interaction.options.getString('titulo', true);
+        const message = interaction.options.getString('mensaje', true);
+        const mention = interaction.options.getString('mencion') || undefined;
+        const color = interaction.options.getString('color') || undefined;
+        const buttonText = interaction.options.getString('boton_texto') || undefined;
+        const buttonUrl = interaction.options.getString('boton_url') || undefined;
+        const imageUrl = interaction.options.getString('imagen_url') || undefined;
+        const delayMinutes = interaction.options.getInteger('programar_minutos');
+
+        // Validar URL de botón si se proporcionó
+        if (buttonUrl && !buttonUrl.startsWith('http')) {
+          await interaction.reply({
+            content: '⚠️ La URL del botón debe ser un enlace válido que empiece con `http://` o `https://`.',
+            ephemeral: true
+          });
+          return;
+        }
+
+        // Si es programado
+        if (delayMinutes && delayMinutes > 0) {
+          const scheduled = AnnouncementService.scheduleAnnouncement({
+            channelId: targetChannel.id,
+            channelName: targetChannel.name,
+            title,
+            message,
+            mention,
+            color,
+            buttonText,
+            buttonUrl,
+            imageUrl,
+            authorTag: interaction.user.tag,
+            authorId: interaction.user.id,
+            delayMinutes
+          });
+
+          const targetTimeUnix = Math.floor(scheduled.targetTimestamp / 1000);
+          await interaction.reply({
+            content: `⏳ **Comunicado programado con éxito** (ID: \`${scheduled.id}\`)\n` +
+              `• **Canal:** <#${targetChannel.id}>\n` +
+              `• **Título:** ${title}\n` +
+              `• **Emisión prevista:** <t:${targetTimeUnix}:F> (<t:${targetTimeUnix}:R>)`,
+            ephemeral: true
+          });
+          return;
+        }
+
+        // Si es envío inmediato
+        await AnnouncementService.sendAnnouncementDirect(targetChannel, {
+          title,
+          message,
+          mention,
+          color,
+          buttonText,
+          buttonUrl,
+          imageUrl,
+          authorTag: interaction.user.tag
+        });
+
+        await interaction.reply({
+          content: `✅ **Comunicado oficial publicado con éxito en <#${targetChannel.id}>.**`,
+          ephemeral: true
+        });
+        return;
+      }
+
+      // -----------------------------------------------------------
+      // COMANDO: /anuncios-programados (Staff)
+      // -----------------------------------------------------------
+      if (commandName === 'anuncios-programados') {
+        const subcommand = interaction.options.getSubcommand();
+
+        if (subcommand === 'listar') {
+          const queue = AnnouncementService.getScheduledAnnouncements();
+          if (queue.length === 0) {
+            await interaction.reply({
+              content: '📭 No hay anuncios programados pendientes en la cola.',
+              ephemeral: true
+            });
+            return;
+          }
+
+          const lines = queue.map((ann) => {
+            const unixTime = Math.floor(ann.targetTimestamp / 1000);
+            return `• **\`${ann.id}\`** — *"${ann.title}"* en <#${ann.channelId}>\n  └ Emisión: <t:${unixTime}:R> (<t:${unixTime}:F>) • Creado por: \`${ann.authorTag}\``;
+          }).join('\n\n');
+
+          const embed = new EmbedBuilder()
+            .setTitle('📋 Cola de Anuncios Programados')
+            .setDescription(lines)
+            .setColor(0x3498DB)
+            .setFooter({ text: 'Usa /anuncios-programados cancelar <id> para retirar un anuncio' });
+
+          await interaction.reply({ embeds: [embed], ephemeral: true });
+          return;
+        }
+
+        if (subcommand === 'cancelar') {
+          const id = interaction.options.getString('id', true);
+          const success = AnnouncementService.cancelAnnouncement(id);
+
+          if (success) {
+            await interaction.reply({
+              content: `✅ El anuncio programado con ID \`${id}\` ha sido cancelado y retirado de la cola.`,
+              ephemeral: true
+            });
+          } else {
+            await interaction.reply({
+              content: `⚠️ No se encontró ningún anuncio pendiente con el ID \`${id}\`.`,
+              ephemeral: true
+            });
+          }
+          return;
+        }
       }
 
     } catch (cmdErr) {

@@ -6,6 +6,7 @@ import { InteractionHandler } from './handlers/interactionHandler';
 import { SlashCommandHandler } from './commands/slashCommands';
 import { TicketHandler } from './handlers/ticketHandler';
 import { DuelService } from './services/duelService';
+import { AnnouncementService } from './services/announcementService';
 
 dotenv.config();
 
@@ -71,6 +72,9 @@ client.once(Events.ClientReady, async (readyClient) => {
   if (GUILD_ID) {
     await SlashCommandHandler.registerCommands(BOT_TOKEN, readyClient.user.id, GUILD_ID);
   }
+
+  // Iniciar planificador de anuncios programados
+  AnnouncementService.startScheduler(readyClient);
 });
 
 // Manejador central de todas las interacciones de Discord
